@@ -386,6 +386,37 @@ class LaxBackedScipyStatsTests(jtu.JaxTestCase):
       lsp_stats.beta.pdf(x, a, b, loc, scale), atol=1e-5,
       rtol=2e-5)
 
+  @parameterized.named_parameters(
+      ("cauchy", "cauchy"), ("student_t", "t")
+  )
+  def testHeavyTailLogPdfFloat16IntermediateOverflow(self, distribution):
+    # Both the log density and its derivative are representable in float16,
+    # even though the square of the standardized residual is not.
+    x = jnp.asarray([1., -1., 256., 0.], dtype=jnp.float16)
+    scale = jnp.asarray(0.001, dtype=jnp.float16)
+    if distribution == "cauchy":
+      fun = lambda z: lsp_stats.cauchy.logpdf(z, scale=scale)
+      ref = osp_stats.cauchy.logpdf(
+          np.asarray(x, dtype=np.float64), scale=float(scale))
+      df = 1.
+    else:
+      df = 3.
+      fun = lambda z: lsp_stats.t.logpdf(
+          z, jnp.asarray(df, dtype=jnp.float16), scale=scale)
+      ref = osp_stats.t.logpdf(
+          np.asarray(x, dtype=np.float64), df, scale=float(scale))
+    xx = np.asarray(x, dtype=np.float64)
+    expected_grad = -(df + 1.) * xx / (df * float(scale)**2 + xx**2)
+    for f in (fun, jax.jit(fun)):
+      actual = f(x)
+      gradient = jax.grad(lambda z: f(z).sum())(x)
+      self.assertEqual(actual.dtype, jnp.float16)
+      self.assertEqual(gradient.dtype, jnp.float16)
+      self.assertAllClose(actual, ref.astype(np.float16), rtol=2e-3,
+                          atol=2e-3)
+      self.assertAllClose(gradient, expected_grad.astype(np.float16),
+                          rtol=2e-3, atol=2e-5)
+
   @genNamedParametersNArgs(3)
   def testCauchyLogPdf(self, shapes, dtypes):
     rng = jtu.rand_default(self.rng())
