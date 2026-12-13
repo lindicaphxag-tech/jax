@@ -13,6 +13,8 @@
 # limitations under the License.
 
 
+import numpy as np
+
 from jax._src import lax
 from jax._src.lax.lax import AccuracyMode, _const as _lax_const
 from jax._src.numpy.util import promote_args_inexact
@@ -47,6 +49,13 @@ def logpdf(x: ArrayLike, df: ArrayLike, loc: ArrayLike = 0, scale: ArrayLike = 1
     :func:`jax.scipy.stats.t.pdf`
   """
   x, df, loc, scale = promote_args_inexact("t.logpdf", x, df, loc, scale)
+  # Avoid overflow in the standardized residual and its square before log1p.
+  # Keep the public result dtype, but differentiate through float32 arithmetic.
+  result_dtype = x.dtype
+  if result_dtype == np.float16:
+    x, df, loc, scale = (
+        lax.convert_element_type(a, np.float32) for a in (x, df, loc, scale)
+    )
   two = _lax_const(x, 2)
   scaled_x = lax.div(lax.sub(x, loc), scale)
   df_over_two = lax.div(df, two)
@@ -58,7 +67,7 @@ def logpdf(x: ArrayLike, df: ArrayLike, loc: ArrayLike = 0, scale: ArrayLike = 1
   normalize_term = lax.add(betaln(df_over_two, _lax_const(x, 0.5)),
                            normalize_term_tmp)
   quadratic = lax.div(lax.mul(scaled_x, scaled_x), df)
-  return lax.neg(
+  result = lax.neg(
       lax.add(
           normalize_term,
           lax.mul(
@@ -67,6 +76,9 @@ def logpdf(x: ArrayLike, df: ArrayLike, loc: ArrayLike = 0, scale: ArrayLike = 1
           ),
       )
   )
+  if result_dtype == np.float16:
+    result = lax.convert_element_type(result, result_dtype)
+  return result
 
 
 def pdf(x: ArrayLike, df: ArrayLike, loc: ArrayLike = 0, scale: ArrayLike = 1) -> Array:
