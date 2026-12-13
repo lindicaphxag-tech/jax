@@ -24,6 +24,7 @@ import warnings
 import numpy as np
 
 from jax._src import config
+from jax._src.custom_derivatives import custom_jvp
 from jax._src import core
 from jax._src import dispatch
 from jax._src import dtypes
@@ -2815,6 +2816,27 @@ def _poisson_knuth(
   return (k - 1).astype(dtype)
 
 
+def _poisson_log_ratio(rate, count):
+  ratio = rate / count
+  positive = ratio > 0.0
+  return jnp.where(positive, lax.log(jnp.where(positive, ratio, 1.0)),
+                   lax.log(rate) - lax.log(count))
+
+
+@custom_jvp
+def _poisson_far_deviance(count, rate):
+  return count * _poisson_log_ratio(rate, count) + (count - rate)
+
+
+@_poisson_far_deviance.defjvp
+def _poisson_far_deviance_jvp(primals, tangents):
+  count, rate = primals
+  count_dot, rate_dot = tangents
+  value = _poisson_far_deviance(count, rate)
+  return value, (_poisson_log_ratio(rate, count) * count_dot
+                 + (count / rate - 1.0) * rate_dot)
+
+
 def _poisson_log_pmf(k, lam):
   """Stable Poisson log-PMF shared by rejection sampling and scipy.stats."""
   # For large lam, evaluating -lam + k * log(lam) - lgamma(k + 1)
@@ -2867,15 +2889,8 @@ def _poisson_log_pmf(k, lam):
 
     # Use log(lam / k) in the far tail. Separate logs preserve the result
     # when the ratio underflows; mask k=0 so its derivative remains -1.
-    safe_rate_for_log = jnp.where(k == 0, 1.0, lam)
-    rate_ratio = safe_rate_for_log / safe_k
-    positive_ratio = rate_ratio > 0.0
-    safe_ratio = jnp.where(positive_ratio, rate_ratio, 1.0)
-    log_ratio = jnp.where(
-        positive_ratio, lax.log(safe_ratio),
-        lax.log(safe_rate_for_log) - lax.log(safe_k),
-    )
-    far_tail_log_pmf = safe_k * log_ratio + delta - log_normalizer
+    safe_rate_for_log = jnp.where(use_far_tail & (k != 0), lam, safe_k)
+    far_tail_log_pmf = _poisson_far_deviance(safe_k, safe_rate_for_log) - log_normalizer
     log_pmf = jnp.where(use_far_tail, far_tail_log_pmf, near_mean_log_pmf)
     return jnp.where(k == 0, -lam, log_pmf)
 
