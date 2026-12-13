@@ -2824,6 +2824,22 @@ def _poisson_log_ratio(rate, count):
 
 
 @custom_jvp
+def _poisson_rate_ratio(count, rate):
+  return count / rate
+
+
+@_poisson_rate_ratio.defjvp
+def _poisson_rate_ratio_jvp(primals, tangents):
+  count, rate = primals
+  count_dot, rate_dot = tangents
+  value = _poisson_rate_ratio(count, rate)
+  # Keep the intermediate quotient: reassociation to count / rate**2
+  # can overflow the denominator even when the derivative is representable.
+  return value, ((1.0 / rate) * count_dot
+                 - (lax.optimization_barrier(value) / rate) * rate_dot)
+
+
+@custom_jvp
 def _poisson_far_deviance(count, rate):
   return count * _poisson_log_ratio(rate, count) + (count - rate)
 
@@ -2834,7 +2850,7 @@ def _poisson_far_deviance_jvp(primals, tangents):
   count_dot, rate_dot = tangents
   value = _poisson_far_deviance(count, rate)
   return value, (_poisson_log_ratio(rate, count) * count_dot
-                 + (count / rate - 1.0) * rate_dot)
+                 + (_poisson_rate_ratio(count, rate) - 1.0) * rate_dot)
 
 
 def _poisson_log_pmf(k, lam):
