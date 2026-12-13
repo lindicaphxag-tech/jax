@@ -2823,7 +2823,7 @@ def _poisson_scaled_divide(numerator, denominator):
   # of two to keep the reciprocal of a large denominator normal.
   scale = jnp.where(
       denominator > jnp.finfo(denominator.dtype).max / 16, 0.0625, 1.0)
-  return (numerator * scale) / (denominator * scale)
+  return (numerator * scale) / lax.optimization_barrier(denominator * scale)
 
 
 @custom_jvp
@@ -2847,6 +2847,38 @@ def _poisson_log_rate_ratio_jvp(primals, tangents):
 
 
 @custom_jvp
+def _poisson_score(count, rate):
+  return _poisson_scaled_divide(count - rate, rate)
+
+
+@_poisson_score.defjvp
+def _poisson_score_jvp(primals, tangents):
+  count, rate = primals
+  count_dot, rate_dot = tangents
+  value = _poisson_score(count, rate)
+  ratio = _poisson_scaled_divide(count, rate)
+  return value, (_poisson_scaled_divide(count_dot, rate)
+                 - _poisson_scaled_divide(lax.optimization_barrier(ratio), rate) * rate_dot)
+
+
+@custom_jvp
+def _poisson_central_deviance(count, rate):
+  t = _poisson_scaled_divide(count - rate, count)
+  series = ((((((t / 8 + 1 / 7) * t + 1 / 6) * t + 1 / 5)
+                * t + 1 / 4) * t + 1 / 3) * t + 1 / 2)
+  return -count * (t * t) * series
+
+
+@_poisson_central_deviance.defjvp
+def _poisson_central_deviance_jvp(primals, tangents):
+  count, rate = primals
+  count_dot, rate_dot = tangents
+  return (_poisson_central_deviance(count, rate),
+          lax.log1p(-_poisson_scaled_divide(count-rate, count)) * count_dot
+          + _poisson_score(count, rate) * rate_dot)
+
+
+@custom_jvp
 def _poisson_regular_deviance(k, rate):
   delta = k - rate
   return k * lax.log1p(-_poisson_scaled_divide(delta, k)) + delta
@@ -2861,7 +2893,35 @@ def _poisson_regular_deviance_jvp(primals, tangents):
   # with k before dividing by k, which can overflow at large counts.
   return (_poisson_regular_deviance(k, rate),
           k_dot * lax.log1p(-_poisson_scaled_divide(delta, k))
-          + rate_dot * _poisson_scaled_divide(delta, rate))
+          + rate_dot * _poisson_score(k, rate))
+
+
+@custom_jvp
+def _poisson_rate_ratio(count, rate):
+  return _poisson_scaled_divide(count, rate)
+
+
+@_poisson_rate_ratio.defjvp
+def _poisson_rate_ratio_jvp(primals, tangents):
+  count, rate = primals
+  count_dot, rate_dot = tangents
+  value = _poisson_rate_ratio(count, rate)
+  return value, (_poisson_scaled_divide(count_dot, rate)
+                 - _poisson_scaled_divide(lax.optimization_barrier(value), rate) * rate_dot)
+
+
+@custom_jvp
+def _poisson_far_deviance(count, rate):
+  return count * _poisson_log_rate_ratio(rate, count) + (count - rate)
+
+
+@_poisson_far_deviance.defjvp
+def _poisson_far_deviance_jvp(primals, tangents):
+  count, rate = primals
+  count_dot, rate_dot = tangents
+  return (_poisson_far_deviance(count, rate),
+          _poisson_log_rate_ratio(rate, count) * count_dot
+          + (_poisson_rate_ratio(count, rate) - 1.0) * rate_dot)
 
 
 def _poisson_log_pmf(k, lam):
@@ -2891,19 +2951,14 @@ def _poisson_log_pmf(k, lam):
   )
 
   def central_path(_):
-    t = relative_delta
-    series = ((((((t / 8 + 1 / 7) * t + 1 / 6) * t + 1 / 5)
-                * t + 1 / 4) * t + 1 / 3) * t + 1 / 2)
-    deviance = -safe_k * (t * t) * series
+    deviance = _poisson_central_deviance(safe_k, lam)
     return jnp.where(k == 0, -lam, deviance - log_normalizer)
 
   def general_path(_):
     # Mask the central polynomial and log1p arguments before evaluating them:
     # an inactive singular branch can otherwise produce NaN autodiff results.
-    t = jnp.where(small_delta, relative_delta, 0.0)
-    series = ((((((t / 8 + 1 / 7) * t + 1 / 6) * t + 1 / 5)
-                * t + 1 / 4) * t + 1 / 3) * t + 1 / 2)
-    central_deviance = -safe_k * (t * t) * series
+    central_rate = jnp.where(small_delta & (k != 0), lam, safe_k)
+    central_deviance = _poisson_central_deviance(safe_k, central_rate)
 
     use_far_tail = _poisson_scaled_divide(lam, safe_k) < 0.5
     # Only the regular branch needs this deviance; neutralize inactive
@@ -2916,9 +2971,8 @@ def _poisson_log_pmf(k, lam):
 
     # Use log(lam / k) in the far tail. Separate logs preserve the result
     # when the ratio underflows; mask k=0 so its derivative remains -1.
-    safe_rate_for_log = jnp.where(k == 0, 1.0, lam)
-    log_ratio = _poisson_log_rate_ratio(safe_rate_for_log, safe_k)
-    far_tail_log_pmf = safe_k * log_ratio + delta - log_normalizer
+    safe_rate_for_log = jnp.where(use_far_tail & (k != 0), lam, safe_k)
+    far_tail_log_pmf = _poisson_far_deviance(safe_k, safe_rate_for_log) - log_normalizer
     log_pmf = jnp.where(use_far_tail, far_tail_log_pmf, near_mean_log_pmf)
     return jnp.where(k == 0, -lam, log_pmf)
 
