@@ -2956,10 +2956,13 @@ def _poisson_rejection(
 
     k = lax.floor((2 * a / u_shifted + b) * u + lam + 0.43)
     s = lax.log(v * inv_alpha / (a / (u_shifted * u_shifted) + b))
-    t = _poisson_log_pmf(k, lam)
-
     accept1 = (u_shifted >= 0.07) & (v <= v_r)
     reject = (k < 0) | ((u_shifted < 0.013) & (v > u_shifted))
+    # Only unresolved candidates that need the exact acceptance test can
+    # affect the sample. Neutralize the other lanes so their unused PMFs
+    # do not force the whole vector through the general deviance path.
+    needs_pmf = ~accepted & ~accept1 & ~reject
+    t = _poisson_log_pmf(jnp.where(needs_pmf, k, lam), lam)
     accept2 = s <= t
     accept = accept1 | (~reject & accept2)
 
