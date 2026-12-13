@@ -10,15 +10,15 @@ def guarded_pmf(k,r):return pmf(k,r,False)
 def guarded_jvp(primals,tangents):
     k,r=primals;dk,dr=tangents;result=jnp.zeros_like(k+r)
     if not isinstance(dk,SymbolicZero):
-        _,dy=jax.jvp(lambda x:pmf(x,r,False),(k,),(dk,));result=result+dy
+        _,dy=jax.jvp(lambda x:pmf(x,r,False),(k,),(jnp.ones_like(k),));result=result+dk*dy
     if not isinstance(dr,SymbolicZero):
         ok=(k>=0)&(r>0)&jnp.isfinite(k)&jnp.isfinite(r)
         # Neutralize inactive inputs before differentiation, then select fallback.
         kk=jnp.where(ok,k,1.);rr=jnp.where(ok,r,1.)
         rk=jnp.where(ok,1.,k);rt=jnp.where(ok,1.,r)
-        _,old=jax.jvp(lambda x:pmf(rk,x,False),(rt,),(dr,))
+        _,old=jax.jvp(lambda x:pmf(rk,x,False),(rt,),(jnp.ones_like(rt),))
         analytic=jnp.where(kk==0,-jnp.ones_like(rr),score(jnp.maximum(kk,1),rr))
-        result=result+jnp.where(ok,dr*analytic,old)
+        result=result+dr*jnp.where(ok,analytic,old)
     return guarded_pmf(k,r),result
 
 guarded_pmf.defjvp(guarded_jvp,symbolic_zeros=True)
