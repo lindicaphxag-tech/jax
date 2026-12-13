@@ -2959,10 +2959,12 @@ def _poisson_rejection(
 
     k = lax.floor((2 * a / u_shifted + b) * u + lam + 0.43)
     s = lax.log(v * inv_alpha / (a / (u_shifted * u_shifted) + b))
-    t = _poisson_log_pmf(k, lam)
-
     accept1 = (u_shifted >= 0.07) & (v <= v_r)
     reject = (k < 0) | ((u_shifted < 0.013) & (v > u_shifted))
+    # Inactive candidates cannot alter the stored sample or acceptance state.
+    # Keep them from forcing the entire batch onto the general log-PMF path.
+    pending = ~(accepted | accept1 | reject)
+    t = _poisson_log_pmf(jnp.where(pending, k, lam), lam)
     accept2 = s <= t
     accept = accept1 | (~reject & accept2)
 
