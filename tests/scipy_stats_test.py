@@ -386,9 +386,7 @@ class LaxBackedScipyStatsTests(jtu.JaxTestCase):
       lsp_stats.beta.pdf(x, a, b, loc, scale), atol=1e-5,
       rtol=2e-5)
 
-  @parameterized.named_parameters(
-      ("cauchy", "cauchy"), ("student_t", "t")
-  )
+  @jtu.sample_product(distribution=["cauchy", "t"])
   def testHeavyTailLogPdfFloat16IntermediateOverflow(self, distribution):
     # Both the log density and its derivative are representable in float16,
     # even though the square of the standardized residual is not.
