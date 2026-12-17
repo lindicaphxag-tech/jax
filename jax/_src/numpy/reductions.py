@@ -2746,6 +2746,7 @@ def _quantile(a: Array, q: Array, axis: int | tuple[int, ...] | None,
       weights = lax.broadcast_in_dim(weights, a.shape, broadcast_dimensions=ax_tuple)
   else:
     a, = promote_dtypes_inexact(a)
+  result_dtype = a.dtype
   keepdim: list[int] | None = None
   if dtypes.issubdtype(a.dtype, np.complexfloating):
     raise ValueError("quantile does not support complex input, as the operation is poorly defined.")
@@ -2754,6 +2755,10 @@ def _quantile(a: Array, q: Array, axis: int | tuple[int, ...] | None,
         f"quantile requires q to be a floating-point value in the range [0, 1], "
         f"got q with dtype {q.dtype}. If q is a percentile, use jnp.percentile "
         "instead, or convert q to a floating-point array first.")
+  # Use a common working dtype for index arithmetic and interpolation.
+  # Low-precision q can overflow when multiplied by the reduction length,
+  # even when q itself is exactly representable.
+  a, q = promote_dtypes_inexact(a, q)
   if out_sharding is not None:
     red_axes = canonicalize_axis_tuple(axis, a.ndim)
     a = _unshard_axes(a, red_axes)
@@ -2815,7 +2820,7 @@ def _quantile(a: Array, q: Array, axis: int | tuple[int, ...] | None,
         result_shape[axis] = 1
       else:
         result_shape.pop(axis)
-    return lax.full(tuple(result_shape), np.nan, dtype=a.dtype,
+    return lax.full(tuple(result_shape), np.nan, dtype=result_dtype,
                     sharding=out_sharding)
 
   if squash_nans:
@@ -2960,7 +2965,7 @@ def _quantile(a: Array, q: Array, axis: int | tuple[int, ...] | None,
     if q_ndim > 0:
       keepdim = [np.shape(q)[0], *keepdim]
     result = result.reshape(keepdim)
-  result = lax.convert_element_type(result, a.dtype)
+  result = lax.convert_element_type(result, result_dtype)
   if out_sharding is not None:
     result = reshard(result, out_sharding)
   return result
