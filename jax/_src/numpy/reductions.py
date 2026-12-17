@@ -938,7 +938,11 @@ def _logsumexp2(a: ArrayLike, axis: Axis = None, dtype: DTypeLike | None = None,
   ln2 = float(np.log(2))
   if initial is not None:
     initial *= ln2
-  return _logsumexp(a * ln2, axis=axis, dtype=dtype, keepdims=keepdims,
+  # Keep the base conversion as an explicit rounding point. Without the
+  # barrier, XLA may reassociate the multiplication into the log-sum-exp
+  # computation; large finite float32 inputs can then produce inf or -inf.
+  scaled_a = lax.optimization_barrier(a * ln2)
+  return _logsumexp(scaled_a, axis=axis, dtype=dtype, keepdims=keepdims,
                     where=where, initial=initial) / ln2
 
 @export
