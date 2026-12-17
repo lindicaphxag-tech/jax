@@ -1293,6 +1293,28 @@ class JaxNumpyReducerTests(jtu.JaxTestCase):
     self._CompileAndCheck(
       jnp_fun, args_maker, check_dtypes=False)
 
+  @jtu.sample_product(
+      opname=['quantile', 'nanquantile', 'percentile', 'nanpercentile'],
+      q_dtype=[jnp.float16, dtypes.bfloat16],
+  )
+  def testQuantileLowPrecisionQDoesNotCorruptFloat32Data(self, opname, q_dtype):
+    values = np.asarray([100000.0, 100001.0], dtype=np.float32)
+    q_value = 50.0 if 'percentile' in opname else 0.5
+    q = jnp.asarray(q_value, dtype=q_dtype)
+    expected = 100000.5
+    fn = getattr(jnp, opname)
+    compiled = jax.jit(fn)
+    actual = fn(values, q)
+    actual_jit = compiled(values, q)
+    self.assertEqual(actual.dtype, jnp.float32)
+    self.assertEqual(actual_jit.dtype, jnp.float32)
+    self.assertAllClose(actual, expected, rtol=0, atol=1e-5)
+    self.assertAllClose(actual_jit, expected, rtol=0, atol=1e-5)
+
+    # The reduction length exceeds bfloat16's exact integer range.
+    larger = np.arange(300, dtype=np.float32)
+    self.assertAllClose(fn(larger, q), 149.5, rtol=0, atol=1e-5)
+    self.assertAllClose(compiled(larger, q), 149.5, rtol=0, atol=1e-5)
   def testMedianEmptyReductionRaises(self):
     x = np.empty((0,), dtype=np.float32)
     msg = "median reduction axis must be non-empty"
