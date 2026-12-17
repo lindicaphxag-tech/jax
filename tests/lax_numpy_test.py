@@ -6882,6 +6882,20 @@ class LaxBackedNumpyTests(jtu.JaxTestCase):
     tol = 1e-3 if jtu.test_device_matches(["tpu"]) and dtype == np.complex64 else None
     self.assertAllClose(actual, expected, atol=tol, rtol=tol)
 
+  def testLogaddexp2ReduceLargeFloat32(self):
+    # Regression test for https://github.com/jax-ml/jax/issues/43580.
+    # Large finite values must not overflow or collapse to infinity during
+    # the base-2 to natural-log conversion used by the reduction.
+    values = np.asarray(
+        [[1e20, 1e20], [1e36, 1e36]], dtype=np.float32)
+    expected = np.logaddexp2.reduce(values, axis=1)
+    actual = jnp.logaddexp2.reduce(jnp.asarray(values), axis=1)
+    compiled = jax.jit(
+        lambda x: jnp.logaddexp2.reduce(x, axis=1))(jnp.asarray(values))
+    self.assertTrue(np.isfinite(np.asarray(actual)).all())
+    self.assertAllClose(actual, expected, rtol=2e-6, atol=0)
+    self.assertAllClose(compiled, expected, rtol=2e-6, atol=0)
+
   def testDefaultDtypes(self):
     self.assertEqual(jnp.bool_, np.bool_)
     self.assertEqual(jnp.int_, np.int64)
