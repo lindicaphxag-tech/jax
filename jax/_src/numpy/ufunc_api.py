@@ -438,8 +438,7 @@ class ufunc:
     a = lax.asarray(a).astype(dtype)
     args = tuple(lax.asarray(arg).astype(dtype) for arg in args)
     indices = indexing.eliminate_deprecated_list_indexing(indices)
-    if not indices:
-      return a
+    # An empty tuple is NumPy's full-array index (x[()]), not a no-op.
 
     shapes = [np.shape(i) for i in indices if not isinstance(i, slice)]
     shape = shapes and lax.broadcast_shapes(*shapes)
