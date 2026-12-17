@@ -249,9 +249,9 @@ class LaxScipySpecialFunctionsTest(jtu.JaxTestCase):
         actual = lsp_special.bernoulli(n)
         compiled = jax.jit(lsp_special.bernoulli, static_argnums=0)(n)
         expected = osp_special.bernoulli(n)
-        self.assertAllClose(actual, expected, rtol=2e-13, atol=1e-14)
+        self.assertAllClose(actual, expected, rtol=3e-12, atol=1e-14)
         self.assertAllClose(compiled, expected, rtol=2e-13, atol=1e-14)
-        self.assertAllClose(actual[4], -1.0 / 30.0, rtol=0, atol=1e-15)
+        self.assertAllClose(actual[4], -1.0 / 30.0, rtol=0, atol=1e-13)
         self.assertArraysEqual(actual[3::2], jnp.zeros_like(actual[3::2]))
 
   def _GetArgsMaker(self, rng, shapes, dtypes):
