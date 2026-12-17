@@ -451,11 +451,8 @@ class ufunc:
     a = lax.asarray(a).astype(dtype)
     args = tuple(lax.asarray(arg).astype(dtype) for arg in args)
     indices = indexing.eliminate_deprecated_list_indexing(indices)
-    # An empty tuple is NumPy's full-array index (x[()]), not an
-    # instruction to skip the update.
-    if indices == []:
-      return a
-
+    # An empty tuple is NumPy's full-array index (x[()]), so it must
+    # proceed through the scalar-index update path below.
     shapes = [np.shape(i) for i in indices if not isinstance(i, slice)]
     shape = shapes and lax.broadcast_shapes(*shapes)
     if not shape:
