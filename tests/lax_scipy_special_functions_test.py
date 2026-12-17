@@ -242,6 +242,18 @@ def _pretty_special_fun_name(case):
 
 class LaxScipySpecialFunctionsTest(jtu.JaxTestCase):
 
+  def testBernoulliFloat64Accuracy(self):
+    # Regression test for https://github.com/jax-ml/jax/issues/43577.
+    with jax.enable_x64(True):
+      for n in range(4, 52, 2):
+        actual = lsp_special.bernoulli(n)
+        compiled = jax.jit(lsp_special.bernoulli, static_argnums=0)(n)
+        expected = osp_special.bernoulli(n)
+        self.assertAllClose(actual, expected, rtol=2e-13, atol=1e-14)
+        self.assertAllClose(compiled, expected, rtol=2e-13, atol=1e-14)
+        self.assertAllClose(actual[4], -1.0 / 30.0, rtol=0, atol=1e-15)
+        self.assertArraysEqual(actual[3::2], jnp.zeros_like(actual[3::2]))
+
   def _GetArgsMaker(self, rng, shapes, dtypes):
     return lambda: [rng(shape, dtype) for shape, dtype in zip(shapes, dtypes)]
 
