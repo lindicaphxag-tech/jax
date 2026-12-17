@@ -161,6 +161,17 @@ class LaxNumpyUfuncTests(jtu.JaxTestCase):
     self._CheckAgainstNumpy(jnp_fun, np_fun, args_maker)
     self._CompileAndCheck(jnp_fun, args_maker)
 
+  def test_binary_ufunc_at_empty_tuple_updates_full_array(self):
+    for name in ("logaddexp", "logaddexp2"):
+      jnp_fun = getattr(jnp, name)
+      np_fun = getattr(np, name)
+      x = np.array([0.0, 1.0, 2.0], dtype=np.float32)
+      expected = x.copy()
+      np_fun.at(expected, (), 0.0)
+      actual = jnp_fun.at(x, (), 0.0, inplace=False)
+      actual_jit = jax.jit(lambda a: jnp_fun.at(a, (), 0.0, inplace=False))(x)
+      self.assertAllClose(actual, expected)
+      self.assertAllClose(actual_jit, expected)
   @jtu.sample_product(
       UNARY_UFUNCS_WITH_DTYPES,
       shape=broadcast_compatible_shapes,
