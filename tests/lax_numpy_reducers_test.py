@@ -1228,6 +1228,17 @@ class JaxNumpyReducerTests(jtu.JaxTestCase):
     self._CompileAndCheck(
       jnp_fun, args_maker, check_dtypes=False)
 
+  def testLogaddexp2ReduceLargeFloat32Values(self):
+    values = np.array([1e20, 1e20], dtype=np.float32)
+    for values in (
+        np.array([1e20, 1e20], dtype=np.float32),
+        np.array([1e36, 1e36], dtype=np.float32),
+    ):
+      expected = np.logaddexp2.reduce(values)
+      actual = jnp.logaddexp2.reduce(values)
+      actual_jit = jax.jit(jnp.logaddexp2.reduce)(values)
+      self.assertAllClose(actual, expected, rtol=1e-6)
+      self.assertAllClose(actual_jit, expected, rtol=1e-6)
   def testMedianEmptyReductionRaises(self):
     x = np.empty((0,), dtype=np.float32)
     msg = "median reduction axis must be non-empty"
